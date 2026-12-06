@@ -17,7 +17,7 @@ services:
       retries: 10
 
   app:
-    image: ghcr.io/embedded-garage/prezentowo:latest
+    image: ghcr.io/mikandrzej/prezentowo:latest
     build: .
     restart: unless-stopped
     depends_on:

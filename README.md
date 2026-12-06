@@ -30,7 +30,7 @@ Rejestracja jest możliwa tylko z zaproszenia (chyba że ustawisz `OPEN_REGISTRA
 ## Wdrożenie: TrueNAS + Portainer
 
 Obraz jest budowany automatycznie przez GitHub Actions po każdej zmianie na `main`:
-`ghcr.io/embedded-garage/prezentowo:latest`. Przy starcie kontener sam wykonuje migracje bazy,
+`ghcr.io/mikandrzej/prezentowo:latest`. Przy starcie kontener sam wykonuje migracje bazy,
 tworzy pierwszego administratora (ze zmiennych `ADMIN_*`) i co 6 godzin wysyła przypomnienia o rezerwacjach.
 
 1. W Portainerze: **Stacks → Add stack → Web editor**, wklej [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml).
