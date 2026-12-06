@@ -16,24 +16,23 @@ Interfejs w całości po polsku. Wersja webowa, responsywna (telefon i komputer)
 | **Grono** | Grupa kont (np. „Rodzina”, „Przyjaciele”). Dołącza się przez link zaproszenia. Konto może należeć do wielu gron. |
 | **Znajomy** | Konto, z którym dzieli się co najmniej jedno grono. |
 | **Życzenie** | Jeden konkretny prezent: nazwa, orientacyjna cena, link, opis, priorytet, zdjęcie. |
-| **Prezent spoza listy** | Pomysł dodany przez darczyńcę. Widzą go inni darczyńcy, ale nie opiekunowie obdarowanego. |
+| **Prezent spoza listy** | Pomysł dodany przez darczyńcę. Widzą go wszyscy poza samym obdarowanym. |
 | **Rezerwacja** | Darczyńca deklaruje, że kupi życzenie (samodzielnie albo jako organizator zrzutki). |
 | **Zrzutka** | Rezerwacja grupowa z ceną docelową; inni darczyńcy dopisują swój wkład. |
 
 ## 2. Najważniejsza zasada: tajemnica prezentu
 
-Opiekunowie osoby są „po stronie obdarowanego”. Dla osoby, którą zarządzają:
+Tajemnica dotyczy **obdarowanego**, czyli konta powiązanego z osobą (osoba „ja”). Dla własnej osoby użytkownik:
 
-- nie widzą rezerwacji, zrzutek, czatu darczyńców ani prezentów spoza listy;
+- nie widzi rezerwacji, zrzutek, czatu darczyńców ani prezentów spoza listy;
 - interfejs i odpowiedzi serwera wyglądają identycznie niezależnie od tego, czy życzenie jest zarezerwowane;
 - usunięcie życzenia zawsze działa tak samo: życzenie staje się „nieaktualne” (z powodem „usunięte”),
   a ewentualny rezerwujący dostaje powiadomienie. Nie ma twardego usuwania, które mogłoby się nie udać
   tylko dlatego, że ktoś coś zarezerwował;
-- powiadomienia nigdy nie zdradzają rezerwacji opiekunom.
+- powiadomienia nigdy nie zdradzają mu rezerwacji.
 
-Konsekwencja: współopiekun osoby (np. drugi rodzic dziecka) również nie widzi rezerwacji dla tej osoby.
-Kto chce kupować prezent dla dziecka i widzieć rezerwacje, nie powinien być jego współopiekunem —
-wystarczy, że dziecko jest mu pokazane jako znajomemu.
+Opiekunowie osoby bez konta (np. rodzice dziecka) **widzą wszystko**: rezerwacje, zrzutki, czat i prezenty
+spoza listy, i sami mogą rezerwować prezenty dla dziecka. Rodzic wie, co dziecko dostanie.
 
 ## 3. Konta i logowanie
 
@@ -70,7 +69,7 @@ wystarczy, że dziecko jest mu pokazane jako znajomemu.
 
 ## 6. Darczyńcy: rezerwacje, zrzutki, prezenty spoza listy
 
-Darczyńca widzi osoby pokazane mu (przez grono lub bezpośrednio), których nie jest opiekunem.
+Darczyńcą jest każdy, kto widzi osobę (jako opiekun, przez grono lub bezpośrednio), z wyjątkiem samego obdarowanego.
 
 - **Rezerwacja samodzielna**: jedna aktywna rezerwacja na życzenie. Inni darczyńcy widzą, kto zarezerwował.
 - **Zrzutka**: organizator zakłada zrzutkę z ceną docelową; inni widzą adnotację „zrzutka” i mogą dołączyć,
@@ -80,8 +79,8 @@ Darczyńca widzi osoby pokazane mu (przez grono lub bezpośrednio), których nie
   (zrzutkę anuluje organizator; uczestnik może się wypisać).
 - **Przypomnienie**: rezerwacje niepotwierdzone przez 14 dni dostają przypomnienie „czy kupiłeś/aś?”, potem co 14 dni.
 - **Prezent spoza listy**: darczyńca dodaje prezent dla osoby; jest on widoczny dla innych darczyńców
-  (nie dla opiekunów) i od razu zarezerwowany przez autora (może też założyć z niego zrzutkę).
-- **Czat darczyńców** przy każdym życzeniu: prywatne ustalenia, niewidoczne dla opiekunów osoby.
+  (nie dla obdarowanego) i od razu zarezerwowany przez autora (może też założyć z niego zrzutkę).
+- **Czat darczyńców** przy każdym życzeniu: prywatne ustalenia, niewidoczne dla obdarowanego.
 
 ## 7. Moje zakupy
 

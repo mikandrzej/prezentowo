@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  login              String   @unique // przechowywany małymi literami
+  displayName        String
+  passwordHash       String
+  email              String?  @unique
+  emailNotifications Boolean  @default(true)
+  isAdmin            Boolean  @default(false)
+  mustChangePassword Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  sessions        Session[]
+  selfPerson      Person?              @relation("SelfPerson")
+  managedPersons  PersonManager[]
+  visiblePersons  PersonViewer[]
+  memberships     CircleMember[]
+  ownedCircles    Circle[]             @relation("CircleOwner")
+  invites         Invite[]
+  createdWishes   Wish[]               @relation("WishCreator")
+  claims          Claim[]              @relation("ClaimOrganizer")
+  contributions   ClaimContribution[]
+  chatMessages    ChatMessage[]
+  notifications   Notification[]
+}
+
+model Session {
+  id        String   @id // skrót SHA-256 tokenu
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Person {
+  id           String   @id @default(cuid())
+  name         String
+  // konto obdarowanego (osoba "ja"); tylko ono podlega tajemnicy prezentu
+  linkedUserId String?  @unique
+  linkedUser   User?    @relation("SelfPerson", fields: [linkedUserId], references: [id], onDelete: Cascade)
+  // karta osoby
+  clothingSize String?
+  shoeSize     String?
+  colors       String?
+  interests    String?
+  dontBuy      String?
+  allergies    String?
+  notes        String?
+  // osoba "ja" jest automatycznie pokazywana w nowych gronach
+  createdAt    DateTime @default(now())
+
+  managers PersonManager[]
+  circles  PersonCircle[]
+  viewers  PersonViewer[]
+  wishes   Wish[]
+}
+
+model PersonManager {
+  personId String
+  userId   String
+  person   Person   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addedAt  DateTime @default(now())
+
+  @@id([personId, userId])
+  @@index([userId])
+}
+
+model PersonCircle {
+  personId String
+  circleId String
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  circle   Circle @relation(fields: [circleId], references: [id], onDelete: Cascade)
+
+  @@id([personId, circleId])
+  @@index([circleId])
+}
+
+model PersonViewer {
+  personId String
+  userId   String
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([personId, userId])
+  @@index([userId])
+}
+
+model Circle {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User     @relation("CircleOwner", fields: [ownerId], references: [id])
+  createdAt DateTime @default(now())
+
+  members CircleMember[]
+  persons PersonCircle[]
+  invites Invite[]
+}
+
+model CircleMember {
+  circleId String
+  userId   String
+  circle   Circle   @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  @@id([circleId, userId])
+  @@index([userId])
+}
+
+model Invite {
+  id          String    @id @default(cuid())
+  token       String    @unique
+  circleId    String
+  circle      Circle    @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  usesCount   Int       @default(0)
+  createdAt   DateTime  @default(now())
+}
+
+enum WishStatus {
+  ACTIVE
+  OBSOLETE
+}
+
+enum ObsoleteReason {
+  RECEIVED
+  NOT_WANTED
+  DELETED
+  OTHER
+}
+
+model Wish {
+  id              String          @id @default(cuid())
+  personId        String
+  person          Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  createdById     String
+  createdBy       User            @relation("WishCreator", fields: [createdById], references: [id])
+  title           String
+  description     String?
+  url             String?
+  imageUrl        String?
+  priceGrosze     Int?
+  priority        Int             @default(2) // 1 byłoby miło, 2 chętnie, 3 bardzo chcę
+  // prezent spoza listy: dodany przez darczyńcę, niewidoczny dla obdarowanego
+  offList         Boolean         @default(false)
+  status          WishStatus      @default(ACTIVE)
+  obsoleteReason  ObsoleteReason?
+  obsoleteComment String?
+  obsoleteAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  claim        Claim?
+  chatMessages ChatMessage[]
+
+  @@index([personId])
+}
+
+enum ClaimType {
+  SOLO
+  GROUP
+}
+
+enum ClaimStatus {
+  RESERVED
+  PURCHASED
+}
+
+// Rezerwacja życzenia (samodzielna albo zrzutka). Jedna na życzenie.
+model Claim {
+  id                String              @id @default(cuid())
+  wishId            String              @unique
+  wish              Wish                @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  organizerId       String
+  organizer         User                @relation("ClaimOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  type              ClaimType           @default(SOLO)
+  targetGrosze      Int? // cena docelowa zrzutki
+  status            ClaimStatus         @default(RESERVED)
+  purchasedAt       DateTime?
+  lastReminderAt    DateTime?
+  createdAt         DateTime            @default(now())
+
+  contributions ClaimContribution[]
+
+  @@index([organizerId])
+}
+
+model ClaimContribution {
+  claimId       String
+  userId        String
+  claim         Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountGrosze  Int
+  settled       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@id([claimId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  wishId    String
+  wish      Wish     @relation(fields: [wishId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([wishId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
