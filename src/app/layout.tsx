@@ -32,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </Link>
                 {user.isAdmin && <Link href="/admin" className="hover:text-rose-700">Administracja</Link>}
                 <span className="flex-1" />
-                <Link href="/konto" className="hover:text-rose-700">{user.displayName}</Link>
+                <Link href="/konto" className="hover:text-rose-700" title="Moje konto: dane, email, zmiana hasła">👤 {user.displayName}</Link>
                 <form action={logoutAction}>
                   <button type="submit" className="text-stone-500 hover:text-rose-700">Wyloguj</button>
                 </form>

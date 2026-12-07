@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { db } from "./db";
 import { AppError } from "./errors";
+import { appUrl, mailEnabled, sendMail } from "./mail";
 
 export const SESSION_DAYS = 30;
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
@@ -59,6 +60,8 @@ export async function registerUser(input: {
   password: string;
   email?: string | null;
   isAdmin?: boolean;
+  /** rejestracja przez stronę wymaga emaila (potrzebny do resetu hasła) */
+  requireEmail?: boolean;
 }) {
   const login = normalizeLogin(input.login);
   validateLogin(login);
@@ -67,6 +70,7 @@ export async function registerUser(input: {
   if (!displayName || displayName.length > 60) throw new AppError("Podaj nazwę (do 60 znaków).");
   const email = normalizeEmail(input.email);
   if (input.isAdmin && !email) throw new AppError("Administrator musi mieć adres email.");
+  if (input.requireEmail && !email) throw new AppError("Podaj adres email — przyda się, gdy zapomnisz hasła.");
   if (await db.user.findUnique({ where: { login } })) throw new AppError("Ten login jest już zajęty.");
   await ensureEmailFree(email);
 
@@ -82,8 +86,15 @@ export async function registerUser(input: {
   });
 }
 
+/** Szuka konta po loginie albo adresie email. */
+export function findUserByLoginOrEmail(identifier: string) {
+  const id = identifier.trim().toLowerCase();
+  if (!id) return Promise.resolve(null);
+  return id.includes("@") ? db.user.findUnique({ where: { email: id } }) : db.user.findUnique({ where: { login: id } });
+}
+
 export async function verifyCredentials(loginRaw: string, password: string) {
-  const user = await db.user.findUnique({ where: { login: normalizeLogin(loginRaw) } });
+  const user = await findUserByLoginOrEmail(loginRaw);
   // porównanie wykonujemy zawsze, żeby czas odpowiedzi nie zdradzał istnienia loginu
   const hash = user?.passwordHash ?? "$2b$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali";
   const ok = await bcrypt.compare(password, hash);
@@ -144,6 +155,76 @@ export async function updateProfile(
     }),
     db.person.updateMany({ where: { linkedUserId: userId }, data: { name: displayName } }),
   ]);
+}
+
+export async function deleteOtherSessions(userId: string, keepToken?: string | null) {
+  await db.session.deleteMany({ where: { userId, ...(keepToken ? { id: { not: sha256(keepToken) } } : {}) } });
+}
+
+// ——— Zapomniane hasło ———
+
+export const RESET_TOKEN_MINUTES = 60;
+const RESET_MAX_PER_HOUR = 3;
+
+/**
+ * Wysyła mail z jednorazowym linkiem do ustawienia nowego hasła.
+ * Zawsze kończy się tak samo, żeby nie zdradzać, czy konto istnieje.
+ */
+export async function requestPasswordReset(identifier: string) {
+  const user = await findUserByLoginOrEmail(identifier);
+  if (!user?.email) return;
+  const recent = await db.passwordResetToken.count({
+    where: { userId: user.id, createdAt: { gt: new Date(Date.now() - 3600 * 1000) } },
+  });
+  if (recent >= RESET_MAX_PER_HOUR) return;
+  const token = randomToken();
+  await db.passwordResetToken.create({
+    data: { id: sha256(token), userId: user.id, expiresAt: new Date(Date.now() + RESET_TOKEN_MINUTES * 60 * 1000) },
+  });
+  const link = appUrl(`/reset-hasla/${token}`);
+  if (!mailEnabled()) {
+    console.warn(`Reset hasła dla ${user.login}: SMTP nie jest skonfigurowany, mail nie został wysłany.`);
+    if (process.env.NODE_ENV !== "production") console.warn(`Link (tylko w trybie deweloperskim): ${link}`);
+    return;
+  }
+  await sendMail(
+    user.email,
+    "Prezentowo: ustaw nowe hasło",
+    [
+      `Cześć ${user.displayName}!`,
+      `Ktoś (mamy nadzieję, że ty) poprosił o zmianę hasła do konta „${user.login}” w Prezentowo.`,
+      `Aby ustawić nowe hasło, otwórz link (ważny ${RESET_TOKEN_MINUTES} minut, działa jeden raz):\n${link}`,
+      "Jeśli to nie ty, zignoruj tę wiadomość — hasło się nie zmieni.",
+    ].join("\n\n"),
+  );
+}
+
+/** Ważny token resetu hasła (z kontem) albo null. */
+export async function findValidResetToken(token: string) {
+  if (!token) return null;
+  const row = await db.passwordResetToken.findUnique({
+    where: { id: sha256(token) },
+    include: { user: { select: { id: true, login: true, displayName: true } } },
+  });
+  if (!row || row.usedAt || row.expiresAt < new Date()) return null;
+  return row;
+}
+
+/** Ustawia nowe hasło z jednorazowego linku; unieważnia link, pozostałe linki i wszystkie sesje. */
+export async function resetPasswordWithToken(token: string, password: string) {
+  validatePassword(password);
+  const row = await findValidResetToken(token);
+  if (!row) throw new AppError("Link jest nieważny, wygasł albo został już użyty. Poproś o nowy.");
+  const passwordHash = await hashPassword(password);
+  await db.$transaction(async (tx) => {
+    // warunek usedAt: null chroni przed dwukrotnym użyciem tego samego linku równolegle
+    const used = await tx.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+    if (used.count !== 1) throw new AppError("Link został już użyty. Poproś o nowy.");
+    await tx.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: new Date() } });
+    await tx.user.update({ where: { id: row.userId }, data: { passwordHash, mustChangePassword: false } });
+    await tx.session.deleteMany({ where: { userId: row.userId } });
+  });
+  return row.user;
 }
 
 // ——— Administracja ———

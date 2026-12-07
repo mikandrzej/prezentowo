@@ -38,3 +38,9 @@ export async function requireUser(opts: { allowPasswordChange?: boolean } = {}) 
   if (user.mustChangePassword && !opts.allowPasswordChange) redirect("/zmien-haslo");
   return user;
 }
+
+/** Token bieżącej sesji (np. żeby zostawić ją przy wylogowaniu pozostałych urządzeń). */
+export async function currentSessionToken() {
+  const jar = await cookies();
+  return jar.get(SESSION_COOKIE)?.value ?? null;
+}

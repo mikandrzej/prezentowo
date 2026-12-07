@@ -17,7 +17,7 @@ export default async function AccountPage() {
             <input id="displayName" name="displayName" className="input" defaultValue={user.displayName} required maxLength={60} />
           </div>
           <div>
-            <label className="label" htmlFor="email">Email {user.isAdmin ? "(wymagany dla administratora)" : "(opcjonalnie)"}</label>
+            <label className="label" htmlFor="email">Email {user.isAdmin ? "(wymagany dla administratora)" : "(potrzebny do resetu hasła)"}</label>
             <input id="email" name="email" type="email" className="input" defaultValue={user.email ?? ""} required={user.isAdmin} />
           </div>
           <label className="flex items-center gap-2 text-sm">
@@ -27,8 +27,9 @@ export default async function AccountPage() {
           <Submit>Zapisz</Submit>
         </ActionForm>
       </section>
-      <section className="max-w-md space-y-3">
+      <section id="haslo" className="max-w-md space-y-3">
         <h2>Zmiana hasła</h2>
+        <p className="text-sm text-stone-600">Po zmianie hasła pozostałe urządzenia zostaną wylogowane.</p>
         <PasswordForm needsCurrent />
       </section>
     </div>

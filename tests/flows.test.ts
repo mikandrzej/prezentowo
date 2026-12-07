@@ -9,7 +9,7 @@ import * as circles from "@/server/circles";
 
 async function reset() {
   await db.$executeRawUnsafe(
-    'TRUNCATE "Notification","ChatMessage","ClaimContribution","Claim","Wish","Invite","CircleMember","Circle","PersonViewer","PersonCircle","PersonManager","Person","Session","User" CASCADE',
+    'TRUNCATE "Notification","ChatMessage","ClaimContribution","Claim","Wish","Invite","CircleMember","Circle","PersonViewer","PersonCircle","PersonManager","Person","PasswordResetToken","Session","User" CASCADE',
   );
 }
 
@@ -256,6 +256,7 @@ describe("rezerwacje i zrzutki", () => {
 describe("grona", () => {
   it("unieważnione zaproszenie nie działa; odejście właściciela przekazuje grono", async () => {
     const { anna, bartek, circle } = await family();
+    await circles.setCanInvite(anna.id, circle.id, bartek.id, true);
     const inv = await circles.createInvite(bartek.id, circle.id);
     await expect(circles.revokeInvite((await user("xavier")).id, inv.id)).rejects.toBeInstanceOf(NotFoundError);
     await circles.revokeInvite(anna.id, inv.id);
@@ -271,6 +272,106 @@ describe("grona", () => {
 
   it("tylko właściciel usuwa członków", async () => {
     const { bartek, celina, circle } = await family();
-    await expect(circles.removeMember(bartek.id, circle.id, celina.id)).rejects.toThrow("właściciel");
+    await expect(circles.removeMember(bartek.id, circle.id, celina.id)).rejects.toThrow("administrator");
+  });
+
+  it("zapraszać może administrator i osoby, którym na to pozwolił", async () => {
+    const { anna, bartek, celina, circle } = await family();
+    await expect(circles.createInvite(bartek.id, circle.id)).rejects.toThrow("uprawnień");
+    await expect(circles.setCanInvite(bartek.id, circle.id, celina.id, true)).rejects.toThrow("administrator");
+
+    await circles.setCanInvite(anna.id, circle.id, bartek.id, true);
+    const inv = await circles.createInvite(bartek.id, circle.id);
+    expect(await circles.findValidInvite(inv.token)).not.toBeNull();
+
+    // odebranie uprawnienia unieważnia linki Bartka
+    await circles.setCanInvite(anna.id, circle.id, bartek.id, false);
+    expect(await circles.findValidInvite(inv.token)).toBeNull();
+    await expect(circles.joinCircleWithInvite((await user("ewa")).id, inv.token)).rejects.toThrow("nieważne");
+  });
+
+  it("usunięty członek traci dostęp, jego linki przestają działać i dostaje powiadomienie", async () => {
+    const { anna, bartek, circle, annaPerson } = await family();
+    await circles.setCanInvite(anna.id, circle.id, bartek.id, true);
+    const inv = await circles.createInvite(bartek.id, circle.id);
+    await circles.removeMember(anna.id, circle.id, bartek.id);
+    await expect(circles.getCirclePage(bartek.id, circle.id)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(persons.getPersonPage(bartek.id, annaPerson.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await circles.findValidInvite(inv.token)).toBeNull();
+    expect((await notificationsOf(bartek.id)).at(-1)?.title).toContain("Usunięto cię z grona");
+  });
+
+  it("administrator może przekazać grono innemu członkowi", async () => {
+    const { anna, bartek, celina, circle } = await family();
+    await circles.transferOwnership(anna.id, circle.id, bartek.id);
+    expect((await db.circle.findUniqueOrThrow({ where: { id: circle.id } })).ownerId).toBe(bartek.id);
+    await circles.removeMember(bartek.id, circle.id, celina.id);
+    await expect(circles.removeMember(anna.id, circle.id, bartek.id)).rejects.toThrow("administrator");
+  });
+});
+
+describe("hasła", () => {
+  async function latestResetToken(userId: string) {
+    // token w bazie jest skrótem; do testu tworzymy żądanie i podmieniamy skrót na znany token
+    const row = await db.passwordResetToken.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: "desc" } });
+    const token = users.randomToken();
+    await db.passwordResetToken.update({ where: { id: row.id }, data: { id: users.sha256(token) } });
+    return token;
+  }
+
+  it("logowanie loginem albo emailem", async () => {
+    await user("jan", { email: "Jan@Example.com" });
+    expect(await users.verifyCredentials("jan@example.com", "haslo1234")).not.toBeNull();
+    expect(await users.verifyCredentials("JAN", "haslo1234")).not.toBeNull();
+  });
+
+  it("rejestracja przez stronę wymaga emaila", async () => {
+    await expect(
+      users.registerUser({ login: "ola", displayName: "Ola", password: "haslo1234", requireEmail: true }),
+    ).rejects.toThrow("email");
+  });
+
+  it("link resetu hasła działa raz, ustawia hasło i wylogowuje", async () => {
+    const jan = await user("jan", { email: "jan@example.com" });
+    const { token: session } = await users.createSession(jan.id);
+    await users.requestPasswordReset("jan@example.com");
+    const token = await latestResetToken(jan.id);
+    expect((await users.findValidResetToken(token))?.user.login).toBe("jan");
+
+    await expect(users.resetPasswordWithToken(token, "krotkie")).rejects.toThrow("8 znaków");
+    await users.resetPasswordWithToken(token, "nowehaslo1");
+    expect(await users.verifyCredentials("jan", "nowehaslo1")).not.toBeNull();
+    expect(await users.userFromSessionToken(session)).toBeNull();
+    await expect(users.resetPasswordWithToken(token, "innehaslo1")).rejects.toThrow("nieważny");
+  });
+
+  it("reset hasła: konto bez emaila, nieznany login i limit żądań", async () => {
+    const ola = await user("ola");
+    await users.requestPasswordReset("ola");
+    await users.requestPasswordReset("nie-ma-takiego");
+    expect(await db.passwordResetToken.count()).toBe(0);
+
+    const jan = await user("jan", { email: "jan@example.com" });
+    for (let i = 0; i < 5; i++) await users.requestPasswordReset("jan");
+    expect(await db.passwordResetToken.count({ where: { userId: jan.id } })).toBe(3);
+    expect(ola).toBeTruthy();
+  });
+
+  it("wygasły link nie działa", async () => {
+    const jan = await user("jan", { email: "jan@example.com" });
+    await users.requestPasswordReset("jan");
+    const token = await latestResetToken(jan.id);
+    await db.passwordResetToken.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect(await users.findValidResetToken(token)).toBeNull();
+  });
+
+  it("zmiana hasła wylogowuje pozostałe sesje", async () => {
+    const jan = await user("jan");
+    const { token: keep } = await users.createSession(jan.id);
+    const { token: other } = await users.createSession(jan.id);
+    await users.changePassword(jan.id, "haslo1234", "nowehaslo1");
+    await users.deleteOtherSessions(jan.id, keep);
+    expect(await users.userFromSessionToken(keep)).not.toBeNull();
+    expect(await users.userFromSessionToken(other)).toBeNull();
   });
 });

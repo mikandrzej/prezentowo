@@ -30,6 +30,19 @@ model User {
   contributions   ClaimContribution[]
   chatMessages    ChatMessage[]
   notifications   Notification[]
+  passwordResets  PasswordResetToken[]
+}
+
+// Jednorazowy link do ustawienia nowego hasła (w bazie tylko skrót tokenu).
+model PasswordResetToken {
+  id        String    @id // skrót SHA-256 tokenu
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Session {
@@ -113,6 +126,8 @@ model CircleMember {
   userId   String
   circle   Circle   @relation(fields: [circleId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // czy członek może tworzyć linki zaproszeń (właściciel zawsze może)
+  canInvite Boolean @default(false)
   joinedAt DateTime @default(now())
 
   @@id([circleId, userId])

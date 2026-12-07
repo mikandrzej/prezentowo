@@ -8,6 +8,10 @@ function getTransporter() {
   return transporter;
 }
 
+export function mailEnabled() {
+  return getTransporter() !== null;
+}
+
 export function appUrl(path = "") {
   return (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "") + path;
 }

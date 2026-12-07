@@ -36,7 +36,7 @@ services:
       # opcjonalnie: powiadomienia mailowe
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-Prezentowo <prezentowo@example.com>}
-      OPEN_REGISTRATION: ${OPEN_REGISTRATION:-false}
+      OPEN_REGISTRATION: ${OPEN_REGISTRATION:-true}
       TZ: Europe/Warsaw
 
 volumes:

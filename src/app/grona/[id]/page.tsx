@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ActionButton, ActionForm, ConfirmButton, Submit } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import { requireUser } from "@/server/session";
-import { getCirclePage } from "@/server/circles";
+import { getCirclePage, memberCanInvite } from "@/server/circles";
 import { NotFoundError } from "@/server/errors";
 import { appUrl } from "@/server/mail";
 import {
@@ -12,6 +12,8 @@ import {
   removeMemberAction,
   renameCircleAction,
   revokeInviteAction,
+  setCanInviteAction,
+  transferOwnershipAction,
 } from "../../actions";
 
 export default async function CirclePage(props: PageProps<"/grona/[id]">) {
@@ -22,6 +24,8 @@ export default async function CirclePage(props: PageProps<"/grona/[id]">) {
     throw e;
   });
   const isOwner = circle.ownerId === user.id;
+  const me = circle.members.find((m) => m.userId === user.id)!;
+  const canInvite = memberCanInvite(circle, me);
 
   return (
     <div className="space-y-8">
@@ -30,6 +34,7 @@ export default async function CirclePage(props: PageProps<"/grona/[id]">) {
         <h1 className="mt-1">{circle.name}</h1>
       </div>
 
+      {canInvite ? (
       <section className="space-y-3">
         <h2>Zaproś do grona</h2>
         <p className="text-sm text-stone-600">
@@ -56,23 +61,54 @@ export default async function CirclePage(props: PageProps<"/grona/[id]">) {
           Utwórz link zaproszenia
         </ActionButton>
       </section>
+      ) : (
+        <p className="text-sm text-stone-500">
+          Zapraszać do tego grona może administrator ({circle.members.find((m) => m.userId === circle.ownerId)?.user.displayName})
+          i osoby, którym na to pozwolono.
+        </p>
+      )}
 
       <section className="space-y-3">
         <h2>Członkowie</h2>
+        {isOwner && (
+          <p className="text-sm text-stone-600">
+            Jako administrator decydujesz, kto może zapraszać kolejne osoby. Odebranie uprawnienia unieważnia linki, które ta osoba już utworzyła.
+          </p>
+        )}
         <ul className="card divide-y divide-stone-100">
           {circle.members.map((m) => (
-            <li key={m.userId} className="flex items-center justify-between gap-2 py-2 text-sm">
+            <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span>
                 {m.user.displayName} <span className="text-stone-400">@{m.user.login}</span>
-                {m.userId === circle.ownerId && <span className="badge ml-2 bg-stone-100 text-stone-600">właściciel</span>}
+                {m.userId === circle.ownerId ? (
+                  <span className="badge ml-2 bg-rose-100 text-rose-700">administrator</span>
+                ) : (
+                  m.canInvite && <span className="badge ml-2 bg-stone-100 text-stone-600">może zapraszać</span>
+                )}
               </span>
               {isOwner && m.userId !== user.id && (
-                <ConfirmButton
-                  action={removeMemberAction}
-                  hidden={{ circleId: circle.id, userId: m.userId }}
-                  label="Usuń"
-                  question={`Usunąć ${m.user.displayName} z grona?`}
-                />
+                <span className="flex flex-wrap items-start gap-2">
+                  <ActionButton
+                    action={setCanInviteAction}
+                    hidden={{ circleId: circle.id, userId: m.userId, canInvite: m.canInvite ? "false" : "true" }}
+                  >
+                    {m.canInvite ? "Odbierz zapraszanie" : "Pozwól zapraszać"}
+                  </ActionButton>
+                  <ConfirmButton
+                    action={transferOwnershipAction}
+                    hidden={{ circleId: circle.id, userId: m.userId }}
+                    label="Przekaż administrację"
+                    question={`Przekazać rolę administratora grona ${m.user.displayName}? Stracisz możliwość zarządzania członkami.`}
+                    confirmLabel="Przekaż"
+                  />
+                  <ConfirmButton
+                    action={removeMemberAction}
+                    hidden={{ circleId: circle.id, userId: m.userId }}
+                    label="Usuń z grona"
+                    question={`Usunąć ${m.user.displayName} z grona? Przestanie widzieć listy z tego grona, a jego linki zaproszeń przestaną działać.`}
+                    confirmLabel="Usuń"
+                  />
+                </span>
               )}
             </li>
           ))}
@@ -108,7 +144,7 @@ export default async function CirclePage(props: PageProps<"/grona/[id]">) {
           label="Opuść grono"
           question={
             isOwner
-              ? "Opuścić grono? Właścicielem zostanie najdłużej obecny członek (jeśli nikogo nie ma, grono zostanie usunięte)."
+              ? "Opuścić grono? Administratorem zostanie najdłużej obecny członek (jeśli nikogo nie ma, grono zostanie usunięte)."
               : "Opuścić grono? Przestaniesz widzieć listy z tego grona."
           }
           confirmLabel="Opuść"
