@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { run, str, type ActionState } from "@/server/action";
 import { AppError } from "@/server/errors";
-import { endSession, requireUser, startSession } from "@/server/session";
+import { openRegistration } from "@/server/config";
+import { currentSessionToken, endSession, requireUser, startSession } from "@/server/session";
 import * as users from "@/server/users";
 import * as persons from "@/server/persons";
 import * as wishes from "@/server/wishes";
@@ -34,7 +35,7 @@ function safeNext(next: string) {
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
     const user = await users.verifyCredentials(str(fd, "login"), str(fd, "password"));
-    if (!user) throw new AppError("Nieprawidłowy login lub hasło.");
+    if (!user) throw new AppError("Nieprawidłowy login, email lub hasło.");
     await startSession(user.id);
     const invite = str(fd, "invite");
     if (invite) await circles.joinCircleWithInvite(user.id, invite).catch(() => {});
@@ -45,8 +46,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
 export async function registerAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
     const invite = str(fd, "invite");
-    const openRegistration = process.env.OPEN_REGISTRATION === "true";
-    if (!openRegistration && !(invite && (await circles.findValidInvite(invite)))) {
+    if (!openRegistration() && !(invite && (await circles.findValidInvite(invite)))) {
       throw new AppError("Rejestracja jest możliwa tylko z ważnego zaproszenia.");
     }
     if (str(fd, "password") !== str(fd, "password2")) throw new AppError("Hasła się nie zgadzają.");
@@ -55,12 +55,33 @@ export async function registerAction(_: ActionState, fd: FormData): Promise<Acti
       displayName: str(fd, "displayName"),
       password: str(fd, "password"),
       email: str(fd, "email"),
+      requireEmail: true,
     });
     await startSession(user.id);
     if (invite) {
       const circleId = await circles.joinCircleWithInvite(user.id, invite);
       redirect(`/grona/${circleId}`);
     }
+    redirect("/grona?witaj=1");
+  });
+}
+
+export async function forgotPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const identifier = str(fd, "identifier");
+    if (!identifier.trim()) throw new AppError("Podaj login lub adres email.");
+    await users.requestPasswordReset(identifier);
+    return {
+      ok: "Jeśli konto istnieje i ma adres email, wysłaliśmy na niego link do ustawienia nowego hasła. Sprawdź skrzynkę (także spam).",
+    };
+  });
+}
+
+export async function resetPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    if (str(fd, "password") !== str(fd, "password2")) throw new AppError("Hasła się nie zgadzają.");
+    const user = await users.resetPasswordWithToken(str(fd, "token"), str(fd, "password"));
+    await startSession(user.id);
     redirect("/");
   });
 }
@@ -76,8 +97,10 @@ export async function changePasswordAction(_: ActionState, fd: FormData): Promis
     if (str(fd, "password") !== str(fd, "password2")) throw new AppError("Hasła się nie zgadzają.");
     const forced = user.mustChangePassword;
     await users.changePassword(user.id, forced ? null : str(fd, "current"), str(fd, "password"));
+    // pozostałe urządzenia zostają wylogowane, to zostaje zalogowane
+    await users.deleteOtherSessions(user.id, await currentSessionToken());
     if (forced) redirect("/");
-    return { ok: "Hasło zostało zmienione." };
+    return { ok: "Hasło zostało zmienione. Inne urządzenia zostały wylogowane." };
   });
 }
 
@@ -390,6 +413,22 @@ export async function revokeInviteAction(_: ActionState, fd: FormData): Promise<
   return run(async () => {
     const user = await requireUser();
     await circles.revokeInvite(user.id, str(fd, "inviteId"));
+    refresh();
+  });
+}
+
+export async function setCanInviteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const user = await requireUser();
+    await circles.setCanInvite(user.id, str(fd, "circleId"), str(fd, "userId"), str(fd, "canInvite") === "true");
+    refresh();
+  });
+}
+
+export async function transferOwnershipAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const user = await requireUser();
+    await circles.transferOwnership(user.id, str(fd, "circleId"), str(fd, "userId"));
     refresh();
   });
 }

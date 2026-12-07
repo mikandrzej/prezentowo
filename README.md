@@ -24,8 +24,14 @@ npm run dev                   # http://localhost:3000
 `admin:create` bez `--password` generuje hasło tymczasowe (do zmiany po pierwszym logowaniu).
 Ten sam skrypt nadaje rolę administratora istniejącemu kontu.
 
-Pierwsze kroki: zaloguj się, załóż grono (np. „Rodzina”), utwórz link zaproszenia i wyślij go bliskim.
-Rejestracja jest możliwa tylko z zaproszenia (chyba że ustawisz `OPEN_REGISTRATION=true`).
+Pierwsze kroki: na stronie startowej załóż konto (albo zaloguj się), załóż grono (np. „Rodzina”) — zostajesz jego
+administratorem — utwórz link zaproszenia i wyślij go bliskim. Administrator grona decyduje, kto z członków może
+dalej zapraszać, może usuwać członków i przekazać administrację komuś innemu.
+Rejestracja jest domyślnie otwarta; `OPEN_REGISTRATION=false` zostawia tylko rejestrację z linku zaproszenia.
+
+Hasło zmienia się w **Moje konto** (klik w swoje imię w górnym pasku). Zapomniane hasło: link „Nie pamiętam hasła”
+na stronie logowania wysyła mail z jednorazowym linkiem (ważnym godzinę) — wymaga skonfigurowanego SMTP.
+Bez SMTP hasło tymczasowe ustawia administrator w panelu `/admin`.
 
 ## Wdrożenie: TrueNAS + Portainer
 
@@ -38,7 +44,10 @@ tworzy pierwszego administratora (ze zmiennych `ADMIN_*`) i co 6 godzin wysyła 
    - `POSTGRES_PASSWORD` — długie losowe hasło do bazy,
    - `APP_URL` — adres, pod którym aplikacja będzie dostępna (trafia do linków zaproszeń). Jeśli na razie wchodzisz po `http://<truenas>:3000`, wpisz właśnie ten adres: przy adresie `https://` ciasteczko logowania działa tylko przez HTTPS,
    - `ADMIN_LOGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` — twoje konto administratora (hasło startowe zmienisz po zalogowaniu),
-   - opcjonalnie `APP_PORT` (domyślnie 3000), `SMTP_URL` i `MAIL_FROM` dla maili.
+   - `SMTP_URL` i `MAIL_FROM` — wysyłka maili (reset hasła „Nie pamiętam hasła” i powiadomienia), np.
+     `smtps://login:haslo@smtp.twojadomena.pl:465`. Dla Gmaila: `smtps://twoj.adres%40gmail.com:HASLO_APLIKACJI@smtp.gmail.com:465`
+     (hasło aplikacji z ustawień konta Google, znaki specjalne w loginie/haśle zakoduj, np. `@` → `%40`),
+   - opcjonalnie `APP_PORT` (domyślnie 3000), `OPEN_REGISTRATION=false`, jeśli konta mają powstawać tylko z zaproszeń.
 3. **Deploy the stack**, potem wejdź na `http://<truenas>:3000` i zaloguj się.
 4. Żeby bliscy mogli korzystać spoza domu, wystaw aplikację przez reverse proxy z HTTPS
    (np. Nginx Proxy Manager, Traefik, Caddy) albo Cloudflare Tunnel / Tailscale.
@@ -63,11 +72,11 @@ docker compose up -d --build
 |---|---|
 | `DATABASE_URL` | Połączenie z PostgreSQL |
 | `APP_URL` | Publiczny adres aplikacji (linki zaproszeń, maile) |
-| `OPEN_REGISTRATION` | `true` = rejestracja bez zaproszenia |
+| `OPEN_REGISTRATION` | `true` (domyślnie) = każdy może założyć konto; `false` = tylko z linku zaproszenia |
 | `ADMIN_LOGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Pierwszy administrator (tylko gdy w bazie nie ma żadnego) |
 | `REMINDERS_INTERVAL_HOURS` | Co ile godzin wysyłać przypomnienia (domyślnie 6, `0` wyłącza) |
 | `CRON_SECRET` | Opcjonalnie: sekret dla zewnętrznego crona `POST /api/cron/reminders` |
-| `SMTP_URL`, `MAIL_FROM` | Opcjonalna wysyłka powiadomień mailem |
+| `SMTP_URL`, `MAIL_FROM` | Wysyłka maili: reset hasła i powiadomienia |
 | `APP_TIMEZONE` | Strefa czasowa dat (domyślnie `Europe/Warsaw`) |
 
 ## Testy

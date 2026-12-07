@@ -10,7 +10,7 @@ Interfejs w całości po polsku. Wersja webowa, responsywna (telefon i komputer)
 
 | Pojęcie | Znaczenie |
 |---|---|
-| **Konto** | Login + hasło. Email opcjonalny (powiadomienia mailowe, wymagany dla administratora). |
+| **Konto** | Login + hasło + email (wymagany przy rejestracji, służy do resetu hasła i powiadomień). Logowanie loginem lub emailem. |
 | **Osoba** | Ktoś, dla kogo prowadzi się listę życzeń: właściciel konta („ja”) albo np. dziecko bez konta. |
 | **Opiekun osoby** | Konto, które zarządza osobą (dodaje życzenia, edytuje kartę). Osobę można udostępnić kolejnym opiekunom. |
 | **Grono** | Grupa kont (np. „Rodzina”, „Przyjaciele”). Dołącza się przez link zaproszenia. Konto może należeć do wielu gron. |
@@ -36,12 +36,16 @@ spoza listy, i sami mogą rezerwować prezenty dla dziecka. Rodzic wie, co dziec
 
 ## 3. Konta i logowanie
 
-- Rejestracja: login (unikalny, bez rozróżniania wielkości liter), wyświetlana nazwa, hasło (min. 8 znaków), email opcjonalnie.
-- Rejestracja odbywa się przez link zaproszenia do grona. Otwartą rejestrację można włączyć zmienną `OPEN_REGISTRATION=true`.
+- Rejestracja: login (unikalny, bez rozróżniania wielkości liter), wyświetlana nazwa, hasło (min. 8 znaków), email.
+- Rejestracja jest otwarta: niezalogowany widzi stronę startową z logowaniem i przyciskiem „Załóż konto”.
+  Po rejestracji użytkownik zakłada własne grono albo czeka na zaproszenie. `OPEN_REGISTRATION=false` zostawia tylko rejestrację z linku zaproszenia.
 - Przy rejestracji automatycznie powstaje osoba „ja” powiązana z kontem.
 - Sesja w ciasteczku httpOnly (token losowy, w bazie tylko jego skrót), ważna 30 dni.
-- Konto → zmiana hasła, wyświetlanej nazwy i emaila, włączenie/wyłączenie powiadomień mailowych.
-- **Reset hasła** robi administrator: ustawia losowe hasło tymczasowe (pokazane raz), wszystkie sesje
+- Konto → zmiana hasła (wylogowuje pozostałe urządzenia), wyświetlanej nazwy i emaila, włączenie/wyłączenie powiadomień mailowych.
+- **Nie pamiętam hasła**: użytkownik podaje login lub email i dostaje mail z jednorazowym linkiem `/reset-hasla/<token>`
+  (ważny 60 minut, w bazie tylko skrót tokenu, maks. 3 linki na godzinę). Odpowiedź zawsze jest taka sama, żeby nie zdradzać,
+  czy konto istnieje. Ustawienie nowego hasła unieważnia pozostałe linki i wszystkie sesje. Wymaga SMTP.
+- **Reset hasła przez administratora** (np. konto bez emaila): administrator: ustawia losowe hasło tymczasowe (pokazane raz), wszystkie sesje
   użytkownika są unieważniane, a po zalogowaniu użytkownik musi ustawić nowe hasło.
 
 ## 4. Osoby
@@ -90,10 +94,13 @@ Suma zaplanowanych i kupionych wydatków.
 
 ## 8. Grona i zaproszenia
 
-- Każdy może założyć grono (zostaje jego właścicielem).
-- Członek grona może wygenerować link zaproszenia (ważny 14 dni, można go unieważnić).
+- Każdy może założyć grono (zostaje jego administratorem).
+- Link zaproszenia (ważny 14 dni, można go unieważnić) tworzy administrator grona oraz członkowie, którym administrator
+  pozwolił zapraszać („Pozwól zapraszać” / „Odbierz zapraszanie”). Odebranie uprawnienia lub usunięcie członka unieważnia jego linki.
+- Administrator może przekazać administrację innemu członkowi.
 - Link: niezalogowany → rejestracja (lub logowanie) i dołączenie; zalogowany → przycisk „Dołącz”.
-- Właściciel może zmienić nazwę grona i usunąć członka; członek może opuścić grono.
+- Administrator może zmienić nazwę grona i usunąć członka (usunięty dostaje powiadomienie); członek może opuścić grono.
+  Gdy administrator opuszcza grono, administratorem zostaje najdłużej obecny członek.
 - Po dołączeniu osoba „ja” nowego członka jest pokazywana w gronie.
 
 ## 9. Powiadomienia
@@ -102,7 +109,7 @@ Suma zaplanowanych i kupionych wydatków.
 - Mailowo, jeśli konto ma email, włączone powiadomienia i serwer ma skonfigurowany SMTP.
 - Zdarzenia: życzenie oznaczone jako nieaktualne (do rezerwujących), ktoś dołączył do zrzutki / wypisał się
   (do organizatora), zrzutka anulowana lub kupiona (do uczestników), nowa wiadomość w czacie (do uczestników rezerwacji),
-  przypomnienie o niepotwierdzonej rezerwacji, nowy członek grona (do właściciela).
+  przypomnienie o niepotwierdzonej rezerwacji, nowy członek grona (do administratora), usunięcie z grona (do usuniętego).
 
 ## 10. Administracja
 

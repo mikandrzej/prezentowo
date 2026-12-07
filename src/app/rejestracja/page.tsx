@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { currentUser } from "@/server/session";
 import { findValidInvite } from "@/server/circles";
+import { openRegistration } from "@/server/config";
 import { registerAction } from "../actions";
 
 export default async function RegisterPage(props: PageProps<"/rejestracja">) {
@@ -10,7 +11,7 @@ export default async function RegisterPage(props: PageProps<"/rejestracja">) {
   const inviteToken = typeof sp.invite === "string" ? sp.invite : "";
   if (await currentUser()) redirect(inviteToken ? `/zaproszenie/${inviteToken}` : "/");
   const invite = inviteToken ? await findValidInvite(inviteToken) : null;
-  const open = process.env.OPEN_REGISTRATION === "true";
+  const open = openRegistration();
 
   if (!invite && !open) {
     return (
@@ -33,6 +34,11 @@ export default async function RegisterPage(props: PageProps<"/rejestracja">) {
           {invite.createdBy.displayName} zaprasza cię do grona <strong>{invite.circle.name}</strong>.
         </p>
       )}
+      {!invite && (
+        <p className="mb-4 text-sm text-stone-600">
+          Po założeniu konta stworzysz własne grono i zaprosisz do niego bliskich — albo dołączysz do grona z zaproszenia od kogoś innego.
+        </p>
+      )}
       <ActionForm action={registerAction} hidden={{ invite: inviteToken }} className="card space-y-4">
         <div>
           <label className="label" htmlFor="displayName">Imię (tak zobaczą cię inni)</label>
@@ -51,8 +57,8 @@ export default async function RegisterPage(props: PageProps<"/rejestracja">) {
           <input id="password2" name="password2" type="password" className="input" autoComplete="new-password" required minLength={8} />
         </div>
         <div>
-          <label className="label" htmlFor="email">Email (opcjonalnie, do powiadomień)</label>
-          <input id="email" name="email" type="email" className="input" autoComplete="email" />
+          <label className="label" htmlFor="email">Email (do resetu hasła i powiadomień)</label>
+          <input id="email" name="email" type="email" className="input" autoComplete="email" required />
         </div>
         <Submit>Załóż konto</Submit>
       </ActionForm>
