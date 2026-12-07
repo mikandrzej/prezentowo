@@ -6,10 +6,11 @@ import * as persons from "@/server/persons";
 import * as wishes from "@/server/wishes";
 import * as claims from "@/server/claims";
 import * as circles from "@/server/circles";
+import * as account from "@/server/account";
 
 async function reset() {
   await db.$executeRawUnsafe(
-    'TRUNCATE "Notification","ChatMessage","ClaimContribution","Claim","Wish","Invite","CircleMember","Circle","PersonViewer","PersonCircle","PersonManager","Person","PasswordResetToken","Session","User" CASCADE',
+    'TRUNCATE "Notification","ChatMessage","ClaimContribution","Claim","Wish","Invite","CircleMember","Circle","PersonViewer","PersonCircle","PersonManager","Person","PasswordResetToken","EmailVerificationToken","Session","User" CASCADE',
   );
 }
 
@@ -373,5 +374,102 @@ describe("hasła", () => {
     await users.deleteOtherSessions(jan.id, keep);
     expect(await users.userFromSessionToken(keep)).not.toBeNull();
     expect(await users.userFromSessionToken(other)).toBeNull();
+  });
+});
+
+describe("potwierdzanie emaila", () => {
+  async function knownToken(userId: string) {
+    const row = await db.emailVerificationToken.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: "desc" } });
+    const token = users.randomToken();
+    await db.emailVerificationToken.update({ where: { id: row.id }, data: { id: users.sha256(token) } });
+    return token;
+  }
+
+  it("niepotwierdzone konto czeka na link; link działa raz i przenosi zaproszenie", async () => {
+    const anna = await user("anna");
+    const circle = await circles.createCircle(anna.id, "Rodzina");
+    const invite = await circles.createInvite(anna.id, circle.id);
+    const ola = await users.registerUser({
+      login: "ola", displayName: "Ola", password: "haslo1234", email: "ola@example.com", verified: false,
+    });
+    expect(ola.emailVerifiedAt).toBeNull();
+    await users.sendVerificationEmail(ola.id, invite.token);
+    const token = await knownToken(ola.id);
+
+    const res = await users.confirmEmail(token);
+    expect(res).toEqual({ userId: ola.id, inviteToken: invite.token });
+    expect((await db.user.findUniqueOrThrow({ where: { id: ola.id } })).emailVerifiedAt).not.toBeNull();
+    await expect(users.confirmEmail(token)).rejects.toThrow("nieważny");
+  });
+
+  it("ponowne wysłanie: limit i brak dla potwierdzonych", async () => {
+    await user("anna", { email: "anna@example.com" });
+    await users.resendVerification("anna");
+    expect(await db.emailVerificationToken.count()).toBe(0);
+    const ola = await users.registerUser({
+      login: "ola", displayName: "Ola", password: "haslo1234", email: "ola@example.com", verified: false,
+    });
+    for (let i = 0; i < 5; i++) await users.resendVerification("ola@example.com");
+    expect(await db.emailVerificationToken.count({ where: { userId: ola.id } })).toBe(3);
+  });
+
+  it("stare niepotwierdzone konto zwalnia login i email", async () => {
+    const old = await users.registerUser({
+      login: "ola", displayName: "Ola", password: "haslo1234", email: "ola@example.com", verified: false,
+    });
+    await expect(users.registerUser({ login: "ola", displayName: "Ola", password: "haslo1234" })).rejects.toThrow("zajęty");
+    await db.user.update({ where: { id: old.id }, data: { createdAt: new Date(Date.now() - 8 * 24 * 3600 * 1000) } });
+    const fresh = await users.registerUser({ login: "ola", displayName: "Ola", password: "haslo1234", email: "ola@example.com" });
+    expect(fresh.id).not.toBe(old.id);
+  });
+
+  it("reset hasła z maila potwierdza też email", async () => {
+    const ola = await users.registerUser({
+      login: "ola", displayName: "Ola", password: "haslo1234", email: "ola@example.com", verified: false,
+    });
+    await users.requestPasswordReset("ola");
+    const row = await db.passwordResetToken.findFirstOrThrow({ where: { userId: ola.id } });
+    const token = users.randomToken();
+    await db.passwordResetToken.update({ where: { id: row.id }, data: { id: users.sha256(token) } });
+    await users.resetPasswordWithToken(token, "nowehaslo1");
+    expect((await db.user.findUniqueOrThrow({ where: { id: ola.id } })).emailVerifiedAt).not.toBeNull();
+  });
+});
+
+describe("usuwanie konta", () => {
+  it("wymaga hasła i nie pozwala usunąć ostatniego administratora", async () => {
+    const admin = await user("admin", { email: "a@example.com", isAdmin: true });
+    await expect(account.deleteAccount(admin.id, "zle")).rejects.toThrow("Hasło");
+    await expect(account.deleteAccount(admin.id, "haslo1234")).rejects.toThrow("jedynym administratorem");
+  });
+
+  it("usuwa listę, przekazuje grono, anuluje zrzutki i zostawia współdzielone dziecko", async () => {
+    const { anna, bartek, celina, circle, annaPerson } = await family();
+    // dziecko tylko Anny i dziecko współdzielone z Bartkiem
+    const solo = await persons.createPerson(anna.id, { name: "Kuba", circleIds: [circle.id], viewerIds: [] });
+    const shared = await persons.createPerson(anna.id, { name: "Zosia", circleIds: [circle.id], viewerIds: [] });
+    await persons.addManager(anna.id, shared.id, bartek.id);
+    const zosiaWish = await wishes.createWish(anna.id, shared.id, { title: "Rower", priority: 2 });
+    // Anna prowadzi zrzutkę dla Bartka, Celina się dokłada
+    const bartekPerson = await selfPerson(bartek.id);
+    const gift = await wishes.createWish(bartek.id, bartekPerson.id, { title: "Zegarek", priority: 2 });
+    await claims.reserveWish(anna.id, gift.id, { type: "GROUP", targetGrosze: 50000, myAmountGrosze: 20000 });
+    await claims.contribute(celina.id, gift.id, 10000);
+    // Celina rezerwuje coś z listy Anny
+    const annaWish = await wishes.createWish(anna.id, annaPerson.id, { title: "Książka", priority: 2 });
+    await claims.reserveWish(celina.id, annaWish.id, { type: "SOLO", targetGrosze: null, myAmountGrosze: null });
+
+    await account.deleteAccount(anna.id, "haslo1234");
+
+    expect(await db.user.findUnique({ where: { id: anna.id } })).toBeNull();
+    expect(await db.person.findUnique({ where: { id: annaPerson.id } })).toBeNull();
+    expect(await db.person.findUnique({ where: { id: solo.id } })).toBeNull();
+    expect(await db.person.findUnique({ where: { id: shared.id } })).not.toBeNull();
+    expect((await db.wish.findUniqueOrThrow({ where: { id: zosiaWish.id } })).createdById).toBe(bartek.id);
+    expect((await db.circle.findUniqueOrThrow({ where: { id: circle.id } })).ownerId).toBe(bartek.id);
+    expect(await db.claim.findUnique({ where: { wishId: gift.id } })).toBeNull();
+    const titles = (await notificationsOf(celina.id)).map((n) => n.title);
+    expect(titles).toContain("Zrzutka na „Zegarek” została anulowana");
+    expect(titles.some((t) => t.includes("Lista „Anna” została usunięta"))).toBe(true);
   });
 });

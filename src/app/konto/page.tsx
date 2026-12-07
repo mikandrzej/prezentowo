@@ -1,10 +1,13 @@
 import { ActionForm, Submit } from "@/components/ActionForm";
 import { PasswordForm } from "@/components/PasswordForm";
 import { requireUser } from "@/server/session";
+import { deletionSummary } from "@/server/account";
+import { DeleteAccount } from "@/components/DeleteAccount";
 import { updateProfileAction } from "../actions";
 
 export default async function AccountPage() {
   const user = await requireUser();
+  const summary = await deletionSummary(user.id);
   return (
     <div className="space-y-8">
       <h1>Moje konto</h1>
@@ -31,6 +34,10 @@ export default async function AccountPage() {
         <h2>Zmiana hasła</h2>
         <p className="text-sm text-stone-600">Po zmianie hasła pozostałe urządzenia zostaną wylogowane.</p>
         <PasswordForm needsCurrent />
+      </section>
+      <section id="usun" className="max-w-md space-y-3">
+        <h2>Usunięcie konta</h2>
+        <DeleteAccount summary={summary} />
       </section>
     </div>
   );

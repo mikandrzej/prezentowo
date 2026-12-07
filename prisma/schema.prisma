@@ -16,6 +16,8 @@ model User {
   emailNotifications Boolean  @default(true)
   isAdmin            Boolean  @default(false)
   mustChangePassword Boolean  @default(false)
+  // null = konto czeka na potwierdzenie adresu email (nie można się zalogować)
+  emailVerifiedAt    DateTime?
   createdAt          DateTime @default(now())
 
   sessions        Session[]
@@ -31,6 +33,21 @@ model User {
   chatMessages    ChatMessage[]
   notifications   Notification[]
   passwordResets  PasswordResetToken[]
+  verifications   EmailVerificationToken[]
+}
+
+// Jednorazowy link potwierdzający adres email po rejestracji (w bazie tylko skrót tokenu).
+model EmailVerificationToken {
+  id          String    @id // skrót SHA-256 tokenu
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // zaproszenie do grona, z którego zarejestrowano konto: dołączenie po potwierdzeniu
+  inviteToken String?
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 // Jednorazowy link do ustawienia nowego hasła (w bazie tylko skrót tokenu).
