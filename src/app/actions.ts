@@ -7,6 +7,8 @@ import { AppError } from "@/server/errors";
 import { openRegistration } from "@/server/config";
 import { currentSessionToken, endSession, requireUser, startSession } from "@/server/session";
 import * as users from "@/server/users";
+import * as account from "@/server/account";
+import { mailEnabled } from "@/server/mail";
 import * as persons from "@/server/persons";
 import * as wishes from "@/server/wishes";
 import * as claims from "@/server/claims";
@@ -36,6 +38,12 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   return run(async () => {
     const user = await users.verifyCredentials(str(fd, "login"), str(fd, "password"));
     if (!user) throw new AppError("Nieprawidłowy login, email lub hasło.");
+    if (!user.emailVerifiedAt) {
+      return {
+        error: "Konto nie jest jeszcze potwierdzone. Kliknij link z maila, który wysłaliśmy po rejestracji.",
+        data: { unverified: true },
+      };
+    }
     await startSession(user.id);
     const invite = str(fd, "invite");
     if (invite) await circles.joinCircleWithInvite(user.id, invite).catch(() => {});
@@ -56,7 +64,13 @@ export async function registerAction(_: ActionState, fd: FormData): Promise<Acti
       password: str(fd, "password"),
       email: str(fd, "email"),
       requireEmail: true,
+      // bez skonfigurowanego SMTP nie da się wysłać linku, więc konto jest od razu aktywne
+      verified: !mailEnabled(),
     });
+    if (!user.emailVerifiedAt) {
+      await users.sendVerificationEmail(user.id, invite);
+      redirect(`/potwierdz-email?wyslano=${encodeURIComponent(user.email ?? "")}`);
+    }
     await startSession(user.id);
     if (invite) {
       const circleId = await circles.joinCircleWithInvite(user.id, invite);
@@ -83,6 +97,37 @@ export async function resetPasswordAction(_: ActionState, fd: FormData): Promise
     const user = await users.resetPasswordWithToken(str(fd, "token"), str(fd, "password"));
     await startSession(user.id);
     redirect("/");
+  });
+}
+
+export async function resendVerificationAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const identifier = str(fd, "identifier");
+    if (!identifier.trim()) throw new AppError("Podaj login lub adres email.");
+    await users.resendVerification(identifier);
+    return { ok: "Jeśli konto czeka na potwierdzenie, wysłaliśmy nowy link. Sprawdź skrzynkę (także spam)." };
+  });
+}
+
+export async function confirmEmailAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const { userId, inviteToken } = await users.confirmEmail(str(fd, "token"));
+    await startSession(userId);
+    if (inviteToken) {
+      const circleId = await circles.joinCircleWithInvite(userId, inviteToken).catch(() => null);
+      if (circleId) redirect(`/grona/${circleId}`);
+    }
+    redirect("/grona?witaj=1");
+  });
+}
+
+export async function deleteAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const user = await requireUser();
+    if (str(fd, "confirm").trim().toUpperCase() !== "USUŃ") throw new AppError("Wpisz USUŃ, aby potwierdzić.");
+    await account.deleteAccount(user.id, str(fd, "password"));
+    await endSession();
+    redirect("/logowanie?usunieto=1");
   });
 }
 
@@ -125,6 +170,14 @@ export async function adminResetPasswordAction(_: ActionState, fd: FormData): Pr
     const password = await users.adminResetPassword(admin.id, str(fd, "userId"));
     refresh();
     return { ok: `Hasło tymczasowe: ${password}`, data: { password } };
+  });
+}
+
+export async function adminVerifyEmailAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const admin = await requireUser();
+    await users.adminVerifyEmail(admin.id, str(fd, "userId"));
+    refresh();
   });
 }
 

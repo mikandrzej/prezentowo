@@ -40,6 +40,15 @@ spoza listy, i sami mogą rezerwować prezenty dla dziecka. Rodzic wie, co dziec
 - Rejestracja jest otwarta: niezalogowany widzi stronę startową z logowaniem i przyciskiem „Załóż konto”.
   Po rejestracji użytkownik zakłada własne grono albo czeka na zaproszenie. `OPEN_REGISTRATION=false` zostawia tylko rejestrację z linku zaproszenia.
 - Przy rejestracji automatycznie powstaje osoba „ja” powiązana z kontem.
+- **Potwierdzenie rejestracji**: po założeniu konta wysyłany jest mail z jednorazowym linkiem `/potwierdz-email/<token>`
+  (ważny 48 godzin, potwierdzenie przyciskiem, żeby skanery linków w poczcie go nie zużyły). Do potwierdzenia nie można się zalogować.
+  Link można wysłać ponownie (maks. 3 na godzinę). Zaproszenie do grona z rejestracji jest realizowane po potwierdzeniu.
+  Niepotwierdzone konto starsze niż 7 dni nie blokuje loginu ani emaila. Bez SMTP konta są aktywne od razu;
+  administrator może potwierdzić konto ręcznie. Link z resetu hasła też potwierdza email.
+- **Usunięcie konta** (Moje konto, hasło + wpisanie „USUŃ”): znika osoba „ja” z życzeniami, osoby zarządzane tylko przez to konto,
+  rezerwacje i zrzutki tego konta (uczestnicy dostają powiadomienie), czat i powiadomienia. Darczyńcy rezerwujący z usuwanych list
+  dostają powiadomienie. Konto opuszcza wszystkie grona (administrację przejmuje najdłużej obecny członek). Życzenia dodane
+  dla współdzielonych osób przechodzą na innego opiekuna. Jedynego administratora aplikacji nie można usunąć.
 - Sesja w ciasteczku httpOnly (token losowy, w bazie tylko jego skrót), ważna 30 dni.
 - Konto → zmiana hasła (wylogowuje pozostałe urządzenia), wyświetlanej nazwy i emaila, włączenie/wyłączenie powiadomień mailowych.
 - **Nie pamiętam hasła**: użytkownik podaje login lub email i dostaje mail z jednorazowym linkiem `/reset-hasla/<token>`

@@ -62,6 +62,8 @@ export async function registerUser(input: {
   isAdmin?: boolean;
   /** rejestracja przez stronę wymaga emaila (potrzebny do resetu hasła) */
   requireEmail?: boolean;
+  /** false = konto czeka na potwierdzenie emaila (domyślnie potwierdzone, np. konta tworzone przez administratora) */
+  verified?: boolean;
 }) {
   const login = normalizeLogin(input.login);
   validateLogin(login);
@@ -71,13 +73,21 @@ export async function registerUser(input: {
   const email = normalizeEmail(input.email);
   if (input.isAdmin && !email) throw new AppError("Administrator musi mieć adres email.");
   if (input.requireEmail && !email) throw new AppError("Podaj adres email — przyda się, gdy zapomnisz hasła.");
+  await deleteStaleUnverified(login, email);
   if (await db.user.findUnique({ where: { login } })) throw new AppError("Ten login jest już zajęty.");
   await ensureEmailFree(email);
 
   const passwordHash = await hashPassword(input.password);
   return db.$transaction(async (tx) => {
     const user = await tx.user.create({
-      data: { login, displayName, email, passwordHash, isAdmin: input.isAdmin ?? false },
+      data: {
+        login,
+        displayName,
+        email,
+        passwordHash,
+        isAdmin: input.isAdmin ?? false,
+        emailVerifiedAt: input.verified === false ? null : new Date(),
+      },
     });
     await tx.person.create({
       data: { name: displayName, linkedUserId: user.id, managers: { create: { userId: user.id } } },
@@ -161,6 +171,88 @@ export async function deleteOtherSessions(userId: string, keepToken?: string | n
   await db.session.deleteMany({ where: { userId, ...(keepToken ? { id: { not: sha256(keepToken) } } : {}) } });
 }
 
+// ——— Potwierdzanie emaila ———
+
+export const VERIFY_TOKEN_HOURS = 48;
+const UNVERIFIED_KEEP_DAYS = 7;
+
+/** Niepotwierdzone konto sprzed tygodnia nie blokuje loginu ani emaila. */
+async function deleteStaleUnverified(login: string, email: string | null) {
+  await db.user.deleteMany({
+    where: {
+      emailVerifiedAt: null,
+      createdAt: { lt: new Date(Date.now() - UNVERIFIED_KEEP_DAYS * 24 * 3600 * 1000) },
+      OR: [{ login }, ...(email ? [{ email }] : [])],
+    },
+  });
+}
+
+/** Wysyła mail z linkiem potwierdzającym. Zwraca false, gdy SMTP nie jest skonfigurowany. */
+export async function sendVerificationEmail(userId: string, inviteToken?: string | null) {
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!user.email || user.emailVerifiedAt) return false;
+  const token = randomToken();
+  await db.emailVerificationToken.create({
+    data: {
+      id: sha256(token),
+      userId,
+      inviteToken: inviteToken || null,
+      expiresAt: new Date(Date.now() + VERIFY_TOKEN_HOURS * 3600 * 1000),
+    },
+  });
+  const link = appUrl(`/potwierdz-email/${token}`);
+  if (!mailEnabled()) {
+    console.warn(`Potwierdzenie emaila dla ${user.login}: SMTP nie jest skonfigurowany, mail nie został wysłany.`);
+    if (process.env.NODE_ENV !== "production") console.warn(`Link (tylko w trybie deweloperskim): ${link}`);
+    return false;
+  }
+  await sendMail(
+    user.email,
+    "Prezentowo: potwierdź adres email",
+    [
+      `Cześć ${user.displayName}!`,
+      `Dziękujemy za założenie konta „${user.login}” w Prezentowo. Żeby z niego korzystać, potwierdź adres email (link ważny ${VERIFY_TOKEN_HOURS} godziny):\n${link}`,
+      "Jeśli to nie ty zakładałeś/aś konto, zignoruj tę wiadomość.",
+    ].join("\n\n"),
+  );
+  return true;
+}
+
+/** Ponowne wysłanie linku; zawsze kończy się tak samo, żeby nie zdradzać, czy konto istnieje. */
+export async function resendVerification(identifier: string) {
+  const user = await findUserByLoginOrEmail(identifier);
+  if (!user?.email || user.emailVerifiedAt) return;
+  const recent = await db.emailVerificationToken.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: "desc" },
+  });
+  if (recent.filter((t) => t.createdAt > new Date(Date.now() - 3600 * 1000)).length >= 3) return;
+  await sendVerificationEmail(user.id, recent.find((t) => t.inviteToken)?.inviteToken);
+}
+
+export async function findValidVerificationToken(token: string) {
+  if (!token) return null;
+  const row = await db.emailVerificationToken.findUnique({
+    where: { id: sha256(token) },
+    include: { user: { select: { id: true, login: true, displayName: true, email: true, emailVerifiedAt: true } } },
+  });
+  if (!row || row.usedAt || row.expiresAt < new Date()) return null;
+  return row;
+}
+
+/** Potwierdza email z jednorazowego linku. Zwraca konto i ewentualne zaproszenie do grona. */
+export async function confirmEmail(token: string) {
+  const row = await findValidVerificationToken(token);
+  if (!row) throw new AppError("Link jest nieważny, wygasł albo został już użyty.");
+  await db.$transaction(async (tx) => {
+    const used = await tx.emailVerificationToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+    if (used.count !== 1) throw new AppError("Link został już użyty.");
+    await tx.emailVerificationToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: new Date() } });
+    await tx.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: row.user.emailVerifiedAt ?? new Date() } });
+  });
+  return { userId: row.userId, inviteToken: row.inviteToken };
+}
+
 // ——— Zapomniane hasło ———
 
 export const RESET_TOKEN_MINUTES = 60;
@@ -221,7 +313,12 @@ export async function resetPasswordWithToken(token: string, password: string) {
     const used = await tx.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
     if (used.count !== 1) throw new AppError("Link został już użyty. Poproś o nowy.");
     await tx.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: new Date() } });
-    await tx.user.update({ where: { id: row.userId }, data: { passwordHash, mustChangePassword: false } });
+    const u = await tx.user.findUniqueOrThrow({ where: { id: row.userId } });
+    await tx.user.update({
+      where: { id: row.userId },
+      // link z maila potwierdza też, że adres należy do użytkownika
+      data: { passwordHash, mustChangePassword: false, emailVerifiedAt: u.emailVerifiedAt ?? new Date() },
+    });
     await tx.session.deleteMany({ where: { userId: row.userId } });
   });
   return row.user;
@@ -239,7 +336,16 @@ export async function adminListUsers(adminId: string) {
   await requireAdmin(adminId);
   return db.user.findMany({
     orderBy: { login: "asc" },
-    select: { id: true, login: true, displayName: true, email: true, isAdmin: true, mustChangePassword: true, createdAt: true },
+    select: {
+      id: true,
+      login: true,
+      displayName: true,
+      email: true,
+      isAdmin: true,
+      mustChangePassword: true,
+      emailVerifiedAt: true,
+      createdAt: true,
+    },
   });
 }
 
@@ -263,4 +369,10 @@ export async function adminSetAdmin(adminId: string, userId: string, isAdmin: bo
   const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
   if (isAdmin && !user.email) throw new AppError("Administratorem może zostać tylko konto z adresem email.");
   await db.user.update({ where: { id: userId }, data: { isAdmin } });
+}
+
+/** Ręczne potwierdzenie konta, np. gdy mail nie dotarł. */
+export async function adminVerifyEmail(adminId: string, userId: string) {
+  await requireAdmin(adminId);
+  await db.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
 }

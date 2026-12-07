@@ -11,10 +11,14 @@ export default async function LoginPage(props: PageProps<"/logowanie">) {
   const invite = typeof sp.invite === "string" ? sp.invite : "";
   if (await currentUser()) redirect(invite ? `/zaproszenie/${invite}` : next);
   const canRegister = invite || openRegistration();
+  const deleted = sp.usunieto === "1";
   const registerHref = `/rejestracja${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`;
 
   return (
     <div className="mx-auto grid max-w-3xl gap-8 md:grid-cols-2 md:items-start">
+      {deleted && (
+        <p className="msg-ok md:col-span-2" role="status">Konto zostało usunięte. Dziękujemy za korzystanie z Prezentowo.</p>
+      )}
       <section className="space-y-3">
         <h1>Listy prezentów dla rodziny i znajomych</h1>
         <p className="text-sm text-stone-600">
@@ -42,6 +46,8 @@ export default async function LoginPage(props: PageProps<"/logowanie">) {
           <Submit>Zaloguj</Submit>
           <p className="text-sm">
             <Link className="link" href="/nie-pamietam-hasla">Nie pamiętam hasła</Link>
+            {" · "}
+            <Link className="link" href="/potwierdz-email">Nie dostałem/am maila z potwierdzeniem</Link>
           </p>
         </ActionForm>
       </section>

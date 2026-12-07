@@ -29,6 +29,10 @@ administratorem — utwórz link zaproszenia i wyślij go bliskim. Administrator
 dalej zapraszać, może usuwać członków i przekazać administrację komuś innemu.
 Rejestracja jest domyślnie otwarta; `OPEN_REGISTRATION=false` zostawia tylko rejestrację z linku zaproszenia.
 
+Po rejestracji przychodzi mail z linkiem potwierdzającym (ważnym 48 godzin); zalogować się można dopiero po potwierdzeniu.
+Bez skonfigurowanego SMTP konta są aktywne od razu. Administrator może potwierdzić konto ręcznie w `/admin`.
+Konto można usunąć samodzielnie w **Moje konto** (wymaga hasła i wpisania „USUŃ”).
+
 Hasło zmienia się w **Moje konto** (klik w swoje imię w górnym pasku). Zapomniane hasło: link „Nie pamiętam hasła”
 na stronie logowania wysyła mail z jednorazowym linkiem (ważnym godzinę) — wymaga skonfigurowanego SMTP.
 Bez SMTP hasło tymczasowe ustawia administrator w panelu `/admin`.
@@ -44,7 +48,7 @@ tworzy pierwszego administratora (ze zmiennych `ADMIN_*`) i co 6 godzin wysyła 
    - `POSTGRES_PASSWORD` — długie losowe hasło do bazy,
    - `APP_URL` — adres, pod którym aplikacja będzie dostępna (trafia do linków zaproszeń). Jeśli na razie wchodzisz po `http://<truenas>:3000`, wpisz właśnie ten adres: przy adresie `https://` ciasteczko logowania działa tylko przez HTTPS,
    - `ADMIN_LOGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` — twoje konto administratora (hasło startowe zmienisz po zalogowaniu),
-   - `SMTP_URL` i `MAIL_FROM` — wysyłka maili (reset hasła „Nie pamiętam hasła” i powiadomienia), np.
+   - `SMTP_URL` i `MAIL_FROM` — wysyłka maili (potwierdzenie rejestracji, reset hasła „Nie pamiętam hasła” i powiadomienia), np.
      `smtps://login:haslo@smtp.twojadomena.pl:465`. Dla Gmaila: `smtps://twoj.adres%40gmail.com:HASLO_APLIKACJI@smtp.gmail.com:465`
      (hasło aplikacji z ustawień konta Google, znaki specjalne w loginie/haśle zakoduj, np. `@` → `%40`),
    - opcjonalnie `APP_PORT` (domyślnie 3000), `OPEN_REGISTRATION=false`, jeśli konta mają powstawać tylko z zaproszeń.
@@ -76,7 +80,7 @@ docker compose up -d --build
 | `ADMIN_LOGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Pierwszy administrator (tylko gdy w bazie nie ma żadnego) |
 | `REMINDERS_INTERVAL_HOURS` | Co ile godzin wysyłać przypomnienia (domyślnie 6, `0` wyłącza) |
 | `CRON_SECRET` | Opcjonalnie: sekret dla zewnętrznego crona `POST /api/cron/reminders` |
-| `SMTP_URL`, `MAIL_FROM` | Wysyłka maili: reset hasła i powiadomienia |
+| `SMTP_URL`, `MAIL_FROM` | Wysyłka maili: potwierdzenie rejestracji, reset hasła i powiadomienia. Bez SMTP konta są aktywne od razu |
 | `APP_TIMEZONE` | Strefa czasowa dat (domyślnie `Europe/Warsaw`) |
 
 ## Testy
